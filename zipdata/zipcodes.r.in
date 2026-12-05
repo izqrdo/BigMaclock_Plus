@@ -1,0 +1,24 @@
+/* Packed data fingerprints: @ZIP_HASHES@ */
+type 'ZIPC' { hex string; };
+resource 'ZIPC' (128) { $$read("zip0.bin") };
+resource 'ZIPC' (129) { $$read("zip1.bin") };
+resource 'ZIPC' (130) { $$read("zip2.bin") };
+resource 'ZIPC' (131) { $$read("zip3.bin") };
+resource 'ZIPC' (132) { $$read("zip4.bin") };
+resource 'ZIPC' (133) { $$read("zip5.bin") };
+resource 'ZIPC' (134) { $$read("zip6.bin") };
+resource 'ZIPC' (135) { $$read("zip7.bin") };
+resource 'ZIPC' (136) { $$read("zip8.bin") };
+resource 'ZIPC' (137) { $$read("zip9.bin") };
+
+type 'ZLBL' { hex string; };
+resource 'ZLBL' (128) { $$read("label0.bin") };
+resource 'ZLBL' (129) { $$read("label1.bin") };
+resource 'ZLBL' (130) { $$read("label2.bin") };
+resource 'ZLBL' (131) { $$read("label3.bin") };
+resource 'ZLBL' (132) { $$read("label4.bin") };
+resource 'ZLBL' (133) { $$read("label5.bin") };
+resource 'ZLBL' (134) { $$read("label6.bin") };
+resource 'ZLBL' (135) { $$read("label7.bin") };
+resource 'ZLBL' (136) { $$read("label8.bin") };
+resource 'ZLBL' (137) { $$read("label9.bin") };
