@@ -13,6 +13,7 @@
  */
 
 #include "bitmaps.h"
+#include "weather.h"
 #include <Devices.h>
 #include <Dialogs.h>
 #include <Events.h>
@@ -21,6 +22,7 @@
 #include <Menus.h>
 #include <OSUtils.h>
 #include <Quickdraw.h>
+#include <Resources.h>
 #include <Sound.h>
 #include <TextEdit.h>
 #include <TextUtils.h>
@@ -129,12 +131,13 @@ void DrawSmallChar(char c, int x, int y) {
     bitmap = smallLetters[c - 'A'];
   else if (c >= 'a' && c <= 'z')
     bitmap = smallLetters[c - 'a'];
-  if (c == 'c' || c == 'C')
-    bitmap = smallDegC;
+
   if (c == '.')
     bitmap = smallDot;
   if (c == '-')
     bitmap = smallDash;
+  if ((unsigned char)c == 0xA1) // MacRoman degree sign
+    bitmap = smallDegree;
   if (!bitmap)
     return;
 
@@ -150,7 +153,7 @@ void DrawSmallChar(char c, int x, int y) {
 int GetSmallCharWidth(char c) {
   if (c == '.')
     return 2;
-  if (c == ' ')
+  if (c == ' ' || (unsigned char)c == 0xA1)
     return 3;
   if (c == '-')
     return 5;
@@ -200,10 +203,16 @@ typedef struct {
   Str255 alarmSoundName; // v4+
   Boolean showSeconds;   // v5+
   char flipInterval;     // v6+: auto-invert period in minutes (0 = off)
+  char weatherZIP[ZIP_TEXT_SIZE]; // v7+: empty means no saved ZIP
+  Boolean liveWeather;   // v8+: when disabled, show a fixed Celsius readout
 } PrefsRecord;
 
 const char kPrefsSignature[4] = {'B', 'G', 'C', 'K'};
-const char kPrefsVersion = 6;
+const char kPrefsVersion = 8;
+static char gWeatherZIP[ZIP_TEXT_SIZE];
+static Boolean gLiveWeather = false;
+enum { kWeatherZIPLabel = 31, kWeatherZIPItem = 32, kWeatherZIPStatusItem = 33,
+       kLiveWeatherItem = 34 };
 
 // --- Globals ---
 
@@ -214,7 +223,7 @@ int gAlarmMinute = 0;
 Boolean gAlarmTriggered = false;
 int gAlarmSoundType = 0; // Legacy fallback
 Str255 gAlarmSoundName;
-Boolean gIs24Hour = true;
+Boolean gIs24Hour = false;
 Boolean gIsPM = false;
 
 // Display State
@@ -275,12 +284,7 @@ void SavePrefs() {
     err = FSpCreate(&spec, 'BClk', 'pref', smSystemScript);
     if (err != noErr)
       return;
-  } else if (err == noErr) {
-    FSpDelete(&spec);
-    err = FSpCreate(&spec, 'BClk', 'pref', smSystemScript);
-    if (err != noErr)
-      return;
-  } else {
+  } else if (err != noErr) {
     return;
   }
 
@@ -289,6 +293,7 @@ void SavePrefs() {
     return;
 
   PrefsRecord prefs;
+  memset(&prefs, 0, sizeof(prefs));
   prefs.signature[0] = kPrefsSignature[0];
   prefs.signature[1] = kPrefsSignature[1];
   prefs.signature[2] = kPrefsSignature[2];
@@ -306,6 +311,8 @@ void SavePrefs() {
   memcpy(prefs.alarmSoundName, gAlarmSoundName, 256);
   prefs.showSeconds = gShowSeconds;
   prefs.flipInterval = gFlipInterval;
+  strcpy(prefs.weatherZIP, gWeatherZIP);
+  prefs.liveWeather = gLiveWeather;
 
   long count = sizeof(PrefsRecord);
   err = FSWrite(refNum, &count, &prefs);
@@ -377,6 +384,18 @@ void LoadPrefs() {
   if (prefs.version >= 6) {
     gFlipInterval = prefs.flipInterval;
   }
+
+  if (prefs.version >= 7 &&
+      count >= (long)(offsetof(PrefsRecord, weatherZIP) + sizeof(prefs.weatherZIP))) {
+    unsigned suffix;
+    if (ZipPrefix(prefs.weatherZIP, &suffix) >= 0)
+      memcpy(gWeatherZIP, prefs.weatherZIP, sizeof(gWeatherZIP));
+  }
+
+  // Version 7 was the always-live ZIP edition. Preserve that behavior on upgrade.
+  gLiveWeather = prefs.version == 7 ||
+      (prefs.version >= 8 && count > (long)offsetof(PrefsRecord, liveWeather) &&
+       prefs.liveWeather != 0);
 
   if (prefs.version >= 4) {
     memcpy(gAlarmSoundName, prefs.alarmSoundName, 256);
@@ -661,7 +680,6 @@ void RedrawAll() {
   if (gHasOffscreen)
     SetOrigin(-gShiftX, -gShiftY);
 
-  DrawSmallString("20.5C", 20, 34);
   g_prev_sec = -1;
 
   if (gShowingFace) {
@@ -671,6 +689,7 @@ void RedrawAll() {
     return;
   }
 
+  DrawSmallString(WeatherText(), 20, 34);
   g_prev_h1 = g_prev_h2 = g_prev_m1 = g_prev_m2 = g_prev_blink = -1;
   g_prev_day = g_prev_month = g_prev_dow = -1;
   Rect bounds = gWindow->portRect;
@@ -743,7 +762,7 @@ void RedrawAll() {
 
 /**
  * Draws (or erases and redraws) the two-digit seconds display in the
- * top-right corner, mirroring the "20.5C" readout at top-left.
+ * top-right corner, mirroring the weather readout at top-left.
  * Must be called between BeginDraw() and EndDraw().
  */
 void DrawSeconds(int sec, Rect bounds) {
@@ -878,6 +897,10 @@ void HideMenu() {
 pascal Boolean AlarmFilter(DialogPtr d, EventRecord *event, short *itemHit) {
   if (event->what == keyDown || event->what == autoKey) {
     char key = event->message & charCodeMask;
+    if (event->what == keyDown && (key == '\r' || key == 3 || key == 27)) {
+      *itemHit = (key == 27) ? 2 : 1;
+      return true;
+    }
     if (key == 30 || key == 31) { // Up or Down arrow
       short field = ((DialogPeek)d)->editField + 1;
       if (field == 4 || field == 8) { // HH or MM field
@@ -1003,6 +1026,76 @@ pascal void DrawFlipDropdown(WindowPtr theWindow, short itemNo) {
   }
 }
 
+static void SetZIPStatus(DialogPtr d, const char *message) {
+  short itemType;
+  Handle itemH;
+  Rect itemR;
+  GrafPtr oldPort;
+  Str255 label;
+  GetPort(&oldPort);
+  SetPort((GrafPtr)d);
+  GetDialogItem(d, kWeatherZIPStatusItem, &itemType, &itemH, &itemR);
+  MyCopyCStringToPascal(message, label);
+  SetDialogItemText(itemH, label);
+  SetPort(oldPort);
+}
+
+static int gZIPPreviewLength;
+static Str255 gZIPPreview;
+
+static int ReadZIPInput(ConstStr255Param input, char zip[ZIP_TEXT_SIZE]) {
+  if (input[0] != ZIP_TEXT_SIZE - 1 || memchr(input + 1, 0, input[0])) return 0;
+  CopyPascalToCString(input, zip);
+  return 1;
+}
+
+static void PreviewZIP(DialogPtr d) {
+  short type;
+  Handle item;
+  Rect bounds;
+  Str255 input;
+  char zip[ZIP_TEXT_SIZE], label[ZIP_LABEL_SIZE];
+  GetDialogItem(d, kWeatherZIPItem, &type, &item, &bounds);
+  GetDialogItemText(item, input);
+  if (gZIPPreviewLength == input[0] && !memcmp(gZIPPreview, input + 1, input[0])) return;
+  gZIPPreviewLength = input[0];
+  memcpy(gZIPPreview, input + 1, input[0]);
+  int status = ReadZIPInput(input, zip) ? WeatherZIPLabel(zip, label) : WeatherBadZIP;
+  SetZIPStatus(d, status == WeatherAcceptedZIP ? label :
+                  status == WeatherUnknownZIP ? "ZIP not found." : "");
+}
+
+static pascal Boolean PreferencesFilter(DialogPtr d, EventRecord *event, short *hit) {
+  short type;
+  Handle item;
+  Rect bounds;
+  GetDialogItem(d, kLiveWeatherItem, &type, &item, &bounds);
+  if (GetControlValue((ControlHandle)item)) PreviewZIP(d);
+  return AlarmFilter(d, event, hit);
+}
+
+static void UpdateWeatherControls(DialogPtr d, Boolean live) {
+  short itemType;
+  Handle itemH;
+  Rect itemR;
+  GrafPtr oldPort;
+  GetPort(&oldPort);
+  SetPort((GrafPtr)d);
+  GetDialogItem(d, kLiveWeatherItem, &itemType, &itemH, &itemR);
+  SetControlValue((ControlHandle)itemH, live);
+  if (live) {
+    ShowDialogItem(d, kWeatherZIPLabel);
+    ShowDialogItem(d, kWeatherZIPItem);
+  } else {
+    HideDialogItem(d, kWeatherZIPLabel);
+    HideDialogItem(d, kWeatherZIPItem);
+  }
+  SetPort(oldPort);
+  gZIPPreviewLength = -1;
+  if (live) PreviewZIP(d);
+  else SetZIPStatus(d, "Off shows fixed 20.5 degrees Celsius.");
+}
+
 /**
  * Displays the preferences dialog and handles user input.
  * Updates global state and saves preferences on "OK".
@@ -1013,8 +1106,12 @@ void DoPreferences() {
     gCursorHidden = false;
   }
   DialogPtr d = GetNewDialog(128, NULL, (WindowPtr)-1);
+  if (!d)
+    return;
   short itemHit = 0;
   char buf[32];
+  char enteredZIP[ZIP_TEXT_SIZE];
+  Boolean liveWeather = gLiveWeather;
   Str255 macStr;
 
   // Set initial values
@@ -1069,9 +1166,35 @@ void DoPreferences() {
   SetDialogItem(d, 30, itemType, (Handle)NewUserItemUPP(DrawFlipDropdown),
                 &itemR);
 
+  GetDialogItem(d, kWeatherZIPItem, &itemType, &itemH, &itemR);
+  MyCopyCStringToPascal(gWeatherZIP, macStr);
+  SetDialogItemText(itemH, macStr);
+  UpdateWeatherControls(d, liveWeather);
+
   while (itemHit != 1 && itemHit != 2) {
-    ModalDialog(AlarmFilter, &itemHit);
-    if (itemHit == 12 || itemHit == 21 || itemHit == 26 ||
+    ModalDialog(PreferencesFilter, &itemHit);
+    if (itemHit == 1 && liveWeather) {
+      int status = WeatherBadZIP;
+      GetDialogItem(d, kWeatherZIPItem, &itemType, &itemH, &itemR);
+      GetDialogItemText(itemH, macStr);
+      if (ReadZIPInput(macStr, enteredZIP)) {
+        status = WeatherSetZIP(enteredZIP);
+      }
+      if (status != WeatherAcceptedZIP) {
+        GrafPtr oldPort;
+        GetPort(&oldPort);
+        SetPort((GrafPtr)d);
+        SetZIPStatus(d, status == WeatherBadZIP ? "Enter a five-digit ZIP code."
+                                                : "ZIP not found.");
+        SelectDialogItemText(d, kWeatherZIPItem, 0, 32767);
+        SetPort(oldPort);
+        SysBeep(1);
+        itemHit = 0;
+      }
+    } else if (itemHit == kLiveWeatherItem) {
+      liveWeather = !liveWeather;
+      UpdateWeatherControls(d, liveWeather);
+    } else if (itemHit == 12 || itemHit == 21 || itemHit == 26 ||
         itemHit == 28) { // Toggle checkboxes
       GetDialogItem(d, itemHit, &itemType, &itemH, &itemR);
       SetControlValue((ControlHandle)itemH,
@@ -1122,7 +1245,7 @@ void DoPreferences() {
         Handle h = GetNamedResource('snd ', gAlarmSoundName);
         if (h) {
           LoadResource(h);
-          SndPlay(NULL, h, false);
+          SndPlay(NULL, (SndListHandle)h, false);
         }
       }
 
@@ -1203,6 +1326,10 @@ void DoPreferences() {
   }
 
   if (itemHit == 1) { // OK
+    if (liveWeather)
+      strcpy(gWeatherZIP, enteredZIP);
+    gLiveWeather = liveWeather;
+    WeatherEnable(gLiveWeather);
     GetDialogItem(d, 4, &itemType, &itemH, &itemR);
     GetDialogItemText(itemH, macStr);
     CopyPascalToCString(macStr, buf);
@@ -1286,37 +1413,6 @@ void HandleMenu(long menuResult) {
   HiliteMenu(0);
 }
 
-void ShowStartupScreen() {
-  PicHandle logo = GetPicture(128);
-  if (logo == NULL)
-    return;
-
-  Rect r = (**logo).picFrame;
-  int w = r.right - r.left;
-  int h = r.bottom - r.top;
-
-  Rect destR;
-  destR.left = (gWindow->portRect.right - w) / 2;
-  destR.top = (gWindow->portRect.bottom - h) / 2;
-  destR.right = destR.left + w;
-  destR.bottom = destR.top + h;
-
-  BeginDraw();
-  EraseWholePort();
-  DrawPicture(logo, &destR);
-  EndDraw();
-  BlitToScreen();
-
-  unsigned long start = TickCount();
-  while (TickCount() - start < 180) { // 3 seconds
-    EventRecord ev;
-    if (WaitNextEvent(mDownMask | keyDownMask, &ev, 1, NULL))
-      break;
-  }
-
-  ReleaseResource((Handle)logo);
-}
-
 /**
  * Entry point. Initializes Macintosh managers, sets up menus,
  * creates the full-screen window, and runs the main event loop.
@@ -1329,6 +1425,7 @@ int main(int argc, char **argv) {
   TEInit();
   InitDialogs(NULL);
 
+  MyCopyCStringToPascal("Simple Beep", gAlarmSoundName);
   LoadPrefs();
 
   // Setup Menus
@@ -1358,8 +1455,6 @@ int main(int argc, char **argv) {
 
   UpdateLayout(gWindow->portRect);
 
-  MyCopyCStringToPascal("Simple Beep", gAlarmSoundName);
-
   unsigned long now;
   DateTimeRec date;
   Boolean done = false;
@@ -1369,8 +1464,10 @@ int main(int argc, char **argv) {
   GetMouse(&lastMouse);
   gLastMouseMoveTime = TickCount();
 
-  ShowStartupScreen();
-
+  if (gLiveWeather) {
+    WeatherSetZIP(gWeatherZIP);
+    WeatherEnable(true);
+  }
   RedrawAll();
 
   while (!done) {
@@ -1444,6 +1541,9 @@ int main(int argc, char **argv) {
         break;
       }
     }
+
+    if (!done && WeatherPoll() && !gShowingFace)
+      RedrawAll();
 
     // Mouse Movement / Menu Bar handling
     Point currentMouse;
@@ -1522,7 +1622,7 @@ int main(int argc, char **argv) {
           Handle h = GetNamedResource('snd ', gAlarmSoundName);
           if (h) {
             LoadResource(h);
-            SndPlay(NULL, h, false);
+            SndPlay(NULL, (SndListHandle)h, false);
           } else {
             SysBeep(30);
           }
@@ -1605,6 +1705,7 @@ int main(int argc, char **argv) {
     }
   }
 
+  WeatherStop();
   DisposeOffscreen();
   DisposeWindow(gWindow);
 

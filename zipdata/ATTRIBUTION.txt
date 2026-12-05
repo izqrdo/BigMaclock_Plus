@@ -1,0 +1,16 @@
+ZIP coordinates adapted from the GeoNames postal code dataset.
+GeoNames: https://www.geonames.org/
+Source files: https://download.geonames.org/export/zip/US.zip
+              https://download.geonames.org/export/zip/PR.zip
+License: Creative Commons Attribution 4.0 International
+         https://creativecommons.org/licenses/by/4.0/
+
+This adaptation keeps U.S. and Puerto Rico ZIP codes, place labels and coordinates,
+chooses the highest-accuracy record available per ZIP (first in case of a
+tie), rounds coordinates to four decimal places, and packs the results as
+binary data. Labels are encoded in MacRoman where possible.
+These are approximate locations; this is not an authoritative USPS list.
+
+Build-time update from local copies of the GeoNames ZIP archives:
+  python3 zipdata/pack_zipcodes.py /path/to/US.zip /path/to/PR.zip zipdata
+Then rebuild. At runtime BigMaclock does not contact GeoNames.
