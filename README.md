@@ -19,6 +19,20 @@ That sent me down a rabbit hole. The result is live weather, no splash screen, a
 - **Straight to the clock.** No startup splash screen. The app has a native Finder icon: a compact Mac showing **9:21**, with small and large variants.
 - **12-hour time on first launch.** You can still choose 24-hour time in Preferences. If you already have a saved time format, the app keeps it.
 
+## Screenshots
+
+Click any screenshot to open it at full size.
+
+| Light clock | Inverted clock |
+| --- | --- |
+| [![Light clock face showing 10:03 PM and the fixed 20.5 °C readout](docs/screenshots/clock-light.png)](docs/screenshots/clock-light.png) | [![Inverted clock face with white digits on a black background](docs/screenshots/clock-inverted.png)](docs/screenshots/clock-inverted.png) |
+| **Gray clock** | **Finder icon** |
+| [![Clock face on a dithered gray background](docs/screenshots/clock-gray.png)](docs/screenshots/clock-gray.png) | [![BigMaclock application in the classic Finder with its compact Mac icon showing 9:21](docs/screenshots/finder-icon.png)](docs/screenshots/finder-icon.png) |
+| **Happy Mac mode** | **Happy Mac mode, inverted** |
+| [![Black pixel-art Happy Mac face on a white background](docs/screenshots/happy-mac-light.png)](docs/screenshots/happy-mac-light.png) | [![White pixel-art Happy Mac face on a black background](docs/screenshots/happy-mac-inverted.png)](docs/screenshots/happy-mac-inverted.png) |
+| **Preferences: Live Weather off** | **Preferences: ZIP preview** |
+| [![Preferences with 12-hour time selected and Live Weather off](docs/screenshots/preferences-offline.png)](docs/screenshots/preferences-offline.png) | [![Preferences with Live Weather enabled and ZIP 33154 previewing Miami Beach, FL](docs/screenshots/preferences-live-weather.png)](docs/screenshots/preferences-live-weather.png) |
+
 ## Install and use
 
 - **Emulator:** Mount [BigMaclock.dsk](BigMaclock.dsk) in your emulator and copy the app to a writable guest disk.
