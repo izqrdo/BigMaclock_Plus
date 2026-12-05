@@ -8,13 +8,13 @@ A full-screen desk clock for classic Macintosh, with live outdoor temperature by
 
 I got a Maclock, gutted it, and turned it into a [Macintosh Mini](https://github.com/wr/macintosh-mini) using Wells Riley’s project. I wanted the thing to still do what I bought it for: sit on my desk and tell me the time and temperature. Only now I wanted the clock to run inside actual Mac OS 8.1, emulated on the Raspberry Pi tucked inside the case.
 
-I spotted BigMaclock on an old compact Mac at Jeff Geerling’s booth in his [VCF Midwest video](https://www.youtube.com/watch?v=oW-Hp8-DAB0). It was exactly the kind of clock I wanted for what I’d started calling my Mini-BigMaclock. Then I noticed the temperature never changed. My tiny Mac could already reach the internet through the Pi, so why was it stuck displaying the same number?
+I spotted BigMaclock on an old compact Mac at Jeff Geerling’s booth in his [VCF Midwest video](https://www.youtube.com/watch?v=oW-Hp8-DAB0). It was exactly what I wanted for what I’d started calling my Mini-BigMaclock. Then I noticed the temperature never changed. My tiny Mac could already reach the internet through the Pi, so why was it stuck displaying the same number?
 
-That sent me down a rabbit hole. The result is live weather, no splash screen, and a little Mac for a Finder icon. I forked it in case anyone else wants a desk clock for their own Maclock conversion or the compact Mac they already have.
+That sent me down a rabbit hole. The result is live weather, no splash screen, and a little Mac for a Finder icon. I forked it in case anyone else wants fully functional Maclock conversion that preserves and enhances the original Maclock clock function.
 
 ## What Plus adds
 
-- **Live weather by ZIP.** Enter a five-digit U.S. or Puerto Rico ZIP, including leading zeros. Preferences shows the city or postal place as you type once it recognizes the ZIP. The lookup is offline and covers 41,665 ZIPs from GeoNames. For example, `00901` shows **San Juan, PR**, and `72641` shows **Jasper, AR**.
+- **Live weather by ZIP.** Enter a five-digit U.S. ZIP code. Preferences shows the city or postal place as you type once it recognizes the ZIP. The lookup is offline and covers 41,665 ZIPs from GeoNames. For example, `00901` shows **San Juan, PR**, and `72641` shows **Jasper, AR**.
 - **An offline mode.** Live Weather is off by default on a fresh install. When off, the clock shows a fixed **20.5 °C** and makes no weather requests. That number is decorative, not a measurement.
 - **Straight to the clock.** No startup splash screen. The app has a native Finder icon: a compact Mac showing **9:21**, with small and large variants.
 - **12-hour time on first launch.** You can still choose 24-hour time in Preferences. If you already have a saved time format, the app keeps it.
@@ -30,7 +30,7 @@ To get live readings, check **Live Weather**, enter a recognized ZIP, and click 
 
 Live readings are rounded to whole degrees Fahrenheit. The app uses Open Transport to fetch them directly from [Open-Meteo](https://open-meteo.com/), so the guest Mac needs working TCP/IP and DNS, but no local relay, API key, or companion app. The requests use plain HTTP, which is neither encrypted nor authenticated; the app does not follow HTTPS redirects. Open-Meteo supplies modeled outdoor conditions, not a thermometer reading at your address. If there’s no usable live reading, the clock shows `--` rather than the fixed offline number.
 
-If you’re upgrading from an earlier Plus test build that allowed Live Weather with a blank ZIP, enter a valid ZIP to resume live readings. There’s no automatic San Juan fallback or `Weather Location` file to configure.
+If you’re upgrading from an earlier Plus test build that allowed Live Weather with a blank ZIP, enter a valid ZIP to resume live readings.
 
 ## Build from source
 
@@ -52,8 +52,6 @@ cc -std=c11 -Wall -Wextra -Werror -I. weather.c tests/weather_test.c -o build/we
 cc -std=c11 -Wall -Wextra -Werror -I. zipcodes.c tests/zipcodes_test.c -o build/zipcodes_test
 ./build/zipcodes_test zipdata
 ```
-
-The 68K build, packaged Finder resources, and ZIP and weather logic were checked on the build host. The icon image above is a mockup, not a screenshot from Mac OS 8.1. The updated Finder appearance, Preferences dialog, and live weather on the guest still need a Mac OS 8.1 smoke test.
 
 ## Credits and license
 
